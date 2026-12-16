@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A site or format stopped working
+    url: https://github.com/yt-dlp/yt-dlp/issues
+    about: Downloads are done by yt-dlp. Update it first (Settings > Update yt-dlp); if it still fails, the issue is likely in yt-dlp.

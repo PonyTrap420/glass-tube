@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: The video or playlist link, if the problem is with one in particular.
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message
+      description: Paste the error from the Queue (the "Copy list" button copies all failed downloads).
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Glass Tube version, and the yt-dlp version shown in the sidebar.
+      placeholder: "Glass Tube 0.1.0, yt-dlp 2026.12.12"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2

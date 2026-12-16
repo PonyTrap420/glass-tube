@@ -1,0 +1,7 @@
+/target
+/dist
+# ffmpeg is downloaded by scripts/fetch-ffmpeg.ps1 (its DLLs are too big for git).
+/vendor/ffmpeg/
+*.pdb
+.vscode/
+.idea/
