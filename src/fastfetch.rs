@@ -243,8 +243,9 @@ pub fn warm_up() {
 }
 
 fn start_worker() -> Option<Worker> {
-    for python in ["python", "py"] {
-        let mut cmd = Command::new(python);
+    let pythons: &[&str] = if cfg!(windows) { &["python", "py"] } else { &["python3", "python"] };
+    for python in pythons {
+        let mut cmd = Command::new(*python);
         cmd.args(["-u", "-c", WORKER_PY])
             .env("PYTHONUTF8", "1")
             .stdin(Stdio::piped())

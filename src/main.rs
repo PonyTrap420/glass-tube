@@ -1383,10 +1383,13 @@ impl App for YtApp {
         ctx.theme.dark = self.settings.dark;
 
         self.background(ctx);
-        self.title_bar(ctx);
+        if chrome::HEIGHT > 0.0 {
+            self.title_bar(ctx);
+        }
 
         let screen = ctx.screen;
-        let top = chrome::HEIGHT;
+        // Without the custom title bar the page still needs a top margin.
+        let top = chrome::HEIGHT.max(14.0);
         let side = rect(14.0, top, 220.0, screen.height() - top - 14.0);
         let main = Rect { min: vec2(side.max.x + 14.0, top - 8.0), max: screen.max };
 

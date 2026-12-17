@@ -11,7 +11,7 @@ Built in Rust on [rust-glass](https://crates.io/crates/rust-glass) and [yt-dlp](
 [![CI](https://github.com/PonyTrap420/glass-tube/actions/workflows/ci.yml/badge.svg)](https://github.com/PonyTrap420/glass-tube/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/PonyTrap420/glass-tube?color=e0245e)](https://github.com/PonyTrap420/glass-tube/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8b5cf6)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4)
 
 [**Download**](https://github.com/PonyTrap420/glass-tube/releases/latest) · [Features](#features) · [Build from source](#build-from-source) · [FAQ](#faq)
 
@@ -54,8 +54,37 @@ Built in Rust on [rust-glass](https://crates.io/crates/rust-glass) and [yt-dlp](
 
 ## Install
 
-1. Download **GlassTube.exe** from the [latest release](https://github.com/PonyTrap420/glass-tube/releases/latest).
-2. Run it. yt-dlp, ffmpeg and a small JavaScript engine for YouTube's challenges are built in, so nothing else is needed, and no YouTube account either.
+Get the download for your system from the [latest release](https://github.com/PonyTrap420/glass-tube/releases/latest).
+
+### Windows
+
+Download **GlassTube.exe** and run it. yt-dlp, ffmpeg and a small JavaScript engine for YouTube's challenges are built in, so nothing else is needed, and no YouTube account either.
+
+### macOS (Apple Silicon and Intel)
+
+1. Install yt-dlp and ffmpeg with [Homebrew](https://brew.sh):
+   ```sh
+   brew install yt-dlp ffmpeg deno
+   ```
+2. Download **GlassTube-macos-universal.zip**, unzip it, and move **Glass Tube** to Applications.
+3. The app isn't notarized by Apple, so the first time, right-click it and choose **Open**. If macOS says it's damaged, run:
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Glass Tube.app"
+   ```
+
+### Linux (x64)
+
+1. Install yt-dlp and ffmpeg, for example:
+   ```sh
+   sudo apt install ffmpeg pipx && pipx install yt-dlp
+   ```
+   For the best YouTube quality, also install [Deno](https://deno.com) or [Node.js](https://nodejs.org).
+2. Download **GlassTube-linux-x64.tar.gz**, then:
+   ```sh
+   tar -xzf GlassTube-linux-x64.tar.gz
+   ./glass-tube-linux-x64/install.sh
+   ```
+   This puts `glass-tube` in `~/.local/bin` and adds Glass Tube to your app menu. It needs Vulkan graphics drivers (Mesa on most systems).
 
 > [!TIP]
 > YouTube hides formats from tools that can't solve its JavaScript challenge. Glass Tube brings [QuickJS](https://github.com/quickjs-ng/quickjs) for this; if [Deno](https://deno.com) or [Node.js](https://nodejs.org) is installed, it's used instead, as it's faster.
@@ -100,7 +129,7 @@ YouTube is hiding formats. Update yt-dlp (Settings, Update yt-dlp). If it still 
 rust-glass has an egui-like API, but its glass needs to see what's drawn beneath it, and egui draws everything in one pass. The two can't be combined yet, so Glass Tube uses rust-glass directly.
 
 **Does it work on macOS or Linux?**
-The code builds there, but it's developed and tested on Windows. The custom title bar is Windows-only.
+Yes. See [Install](#install). On macOS and Linux, yt-dlp and ffmpeg come from your system instead of being built in, and the app uses the system's title bar. It's developed mostly on Windows, so please [report](https://github.com/PonyTrap420/glass-tube/issues) anything that looks off.
 
 ## Contributing
 

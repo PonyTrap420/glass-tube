@@ -6,7 +6,12 @@
 //! area, drawn and clicked through rust-glass.
 
 /// Title bar height in points.
+#[cfg(windows)]
 pub const HEIGHT: f32 = 44.0;
+/// Other systems keep their own title bar (macOS's traffic lights, the
+/// window manager's bar on Linux), so the app draws none.
+#[cfg(not(windows))]
+pub const HEIGHT: f32 = 0.0;
 
 #[cfg(windows)]
 mod imp {
