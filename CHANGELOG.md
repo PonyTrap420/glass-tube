@@ -4,6 +4,11 @@ All notable changes to Glass Tube are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- The macOS and Linux downloads have yt-dlp, ffmpeg and QuickJS built in, like the Windows one, so nothing has to be installed first.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

@@ -18,6 +18,8 @@ If it still fails, it's likely a [yt-dlp issue](https://github.com/yt-dlp/yt-dlp
 cargo run --release
 ```
 
+On macOS or Linux, `./scripts/fetch-tools.sh macos-arm64` (or `macos-x64`, `linux-x64`) bundles all three.
+
 Before opening a pull request, run:
 
 ```powershell
@@ -32,4 +34,4 @@ CI runs the same checks on every pull request.
 
 1. Update the version in `Cargo.toml` and add an entry to `CHANGELOG.md`.
 2. Tag the commit: `git tag v0.2.0` and `git push --tags`.
-3. The Release workflow builds GlassTube.exe with ffmpeg and yt-dlp bundled and publishes it.
+3. The Release workflow builds Windows, macOS and Linux downloads with ffmpeg and yt-dlp bundled and publishes them.
