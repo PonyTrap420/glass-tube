@@ -4,7 +4,7 @@ All notable changes to Glass Tube are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-17
 
 ### Added
 - yt-dlp is built into the exe, like ffmpeg, so it no longer has to be installed. "Update yt-dlp" updates the built-in copy.
@@ -33,4 +33,5 @@ First release.
 - ffmpeg built into the exe.
 - Custom glass title bar, logo and dark/light mode.
 
+[0.2.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.2.0
 [0.1.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.1.0

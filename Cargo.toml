@@ -1,6 +1,6 @@
 [package]
 name = "glass-tube"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "A fast YouTube video, audio and playlist downloader with a Liquid Glass UI, built on yt-dlp and rust-glass."
 license = "MIT"
