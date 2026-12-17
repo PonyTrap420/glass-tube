@@ -4,7 +4,9 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use crate::fastfetch::MoreEntries;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 
@@ -15,6 +17,13 @@ use crate::settings::Settings;
 /// Messages from worker threads to the UI.
 pub enum Msg {
     Fetched(Result<MediaInfo, String>),
+    /// More entries of a long list. `fetch` is the id `fetch` returned; `done`
+    /// marks the last page.
+    FetchedMore {
+        fetch: u64,
+        entries: Vec<Entry>,
+        done: bool,
+    },
     Job(u64, JobUpdate),
     Tools(ToolStatus),
     Updated(Result<String, String>),
@@ -131,6 +140,8 @@ pub struct MediaInfo {
     pub uploader: Option<String>,
     pub is_playlist: bool,
     pub entries: Vec<Entry>,
+    /// More entries are still arriving (`Msg::FetchedMore`).
+    pub loading_more: bool,
 }
 
 /// What the user picked on the download page.
@@ -330,12 +341,23 @@ pub fn update_ytdlp(s: Settings, tx: Sender<Msg>, wake: impl Fn() + Send + 'stat
 
 /// Fetches several links one after the other and lists all their items together.
 pub fn fetch_many(s: Settings, t: ToolStatus, urls: Vec<String>, tx: Sender<Msg>, wake: impl Fn() + Send + 'static) {
+    next_fetch_id();
     std::thread::spawn(move || {
         let mut entries = Vec::new();
         let mut errors = Vec::new();
         for url in &urls {
             match fetch_inner(&s, &t, url) {
-                Ok(info) => entries.extend(info.entries),
+                Ok((info, more)) => {
+                    let mut index = info.entries.len();
+                    entries.extend(info.entries);
+                    if let Some(mut more) = more {
+                        while let Some(page) = more.next_page() {
+                            let page = entries_from(&page, &info.url, &info.title, index);
+                            index += page.len();
+                            entries.extend(page);
+                        }
+                    }
+                }
                 Err(e) => errors.push(format!("{url}: {e}")),
             }
         }
@@ -350,6 +372,7 @@ pub fn fetch_many(s: Settings, t: ToolStatus, urls: Vec<String>, tx: Sender<Msg>
                 uploader: None,
                 is_playlist: true,
                 entries,
+                loading_more: false,
             })
         };
         let _ = tx.send(Msg::Fetched(r));
@@ -357,12 +380,104 @@ pub fn fetch_many(s: Settings, t: ToolStatus, urls: Vec<String>, tx: Sender<Msg>
     });
 }
 
-pub fn fetch(s: Settings, t: ToolStatus, url: String, tx: Sender<Msg>, wake: impl Fn() + Send + 'static) {
+/// The id of the latest fetch: a list still loading stops once it changes.
+static FETCH_ID: AtomicU64 = AtomicU64::new(0);
+
+fn next_fetch_id() -> u64 {
+    FETCH_ID.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Fetches a link's details on a thread. Returns the fetch's id, which its
+/// `Msg::FetchedMore` messages carry.
+pub fn fetch(s: Settings, t: ToolStatus, url: String, tx: Sender<Msg>, wake: impl Fn() + Send + 'static) -> u64 {
+    let id = next_fetch_id();
     std::thread::spawn(move || {
-        let r = fetch_inner(&s, &t, &url);
+        let (r, more) = match fetch_inner(&s, &t, &url) {
+            Ok((mut info, more)) => {
+                info.loading_more = more.is_some();
+                let (url, title, start) = (info.url.clone(), info.title.clone(), info.entries.len());
+                (Ok(info), more.map(|m| (m, url, title, start)))
+            }
+            Err(e) => (Err(e), None),
+        };
         let _ = tx.send(Msg::Fetched(r));
         wake();
+        // The rest of a long list, page by page, while it is still wanted.
+        if let Some((mut more, url, title, mut index)) = more {
+            loop {
+                if FETCH_ID.load(Ordering::SeqCst) != id {
+                    more.abandon();
+                    break;
+                }
+                let page = more.next_page();
+                let done = page.is_none();
+                let entries = page.map(|p| entries_from(&p, &url, &title, index)).unwrap_or_default();
+                index += entries.len();
+                let _ = tx.send(Msg::FetchedMore { fetch: id, entries, done });
+                wake();
+                if done {
+                    break;
+                }
+            }
+        }
     });
+    id
+}
+
+/// Playlist entries from yt-dlp's JSON, numbered from `start + 1`.
+fn entries_from(list: &[Value], playlist_url: &str, playlist_title: &str, start: usize) -> Vec<Entry> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    list.iter()
+        .filter_map(|e| {
+            let item = text(e, "url")
+                .or_else(|| text(e, "webpage_url"))
+                .or_else(|| text(e, "id").map(|id| format!("https://www.youtube.com/watch?v={id}")))?;
+            Some(Entry {
+                title: text(e, "title").unwrap_or_else(|| item.clone()),
+                url: item,
+                duration: e.get("duration").and_then(Value::as_f64),
+                selected: true,
+                playlist: None,
+            })
+        })
+        .enumerate()
+        .map(|(i, mut e)| {
+            e.playlist = Some(PlaylistRef {
+                url: playlist_url.to_string(),
+                title: playlist_title.to_string(),
+                index: start + i + 1,
+            });
+            e
+        })
+        .collect()
+}
+
+/// A link's details as `yt-dlp -J --flat-playlist` JSON, from the fastest
+/// source that answers (see `fastfetch`).
+fn details_json(s: &Settings, t: &ToolStatus, url: &str) -> Result<(Value, Option<MoreEntries>), String> {
+    use crate::fastfetch::{self, WorkerAnswer};
+    if let Some(v) = fastfetch::youtube_video_id(url).and_then(|id| fastfetch::youtube_video(&id)) {
+        return Ok((v, None));
+    }
+    // The background yt-dlp only knows the default yt-dlp, not one set in Settings.
+    if s.ytdlp_path.trim().is_empty() {
+        match fastfetch::ask_worker(url) {
+            Some(WorkerAnswer::Info(v, more)) => return Ok((v, more)),
+            Some(WorkerAnswer::Error(e)) => return Err(error_text(&e)),
+            None => {}
+        }
+    }
+    let out = ytdlp(s)
+        .args(site_args(s, t))
+        .args(fastfetch::SKIP_FORMATS_ARGS)
+        .args(["-J", "--flat-playlist", "--no-warnings", "--", url])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Could not start yt-dlp ({e}). Install it or set its path in Settings."))?;
+    if !out.status.success() {
+        return Err(error_text(&String::from_utf8_lossy(&out.stderr)));
+    }
+    serde_json::from_slice(&out.stdout).map(|v| (v, None)).map_err(|e| format!("Unexpected output from yt-dlp: {e}"))
 }
 
 /// A YouTube channel's home page, which lists tabs (Videos, Shorts, Live)
@@ -377,7 +492,7 @@ fn channel_home(url: &str) -> bool {
     }
 }
 
-fn fetch_inner(s: &Settings, t: &ToolStatus, url: &str) -> Result<MediaInfo, String> {
+fn fetch_inner(s: &Settings, t: &ToolStatus, url: &str) -> Result<(MediaInfo, Option<MoreEntries>), String> {
     // A channel link means its videos.
     let videos;
     let url = if channel_home(url) {
@@ -386,42 +501,25 @@ fn fetch_inner(s: &Settings, t: &ToolStatus, url: &str) -> Result<MediaInfo, Str
     } else {
         url
     };
-    let out = ytdlp(s)
-        .args(site_args(s, t))
-        .args(["-J", "--flat-playlist", "--no-warnings", "--", url])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Could not start yt-dlp ({e}). Install it or set its path in Settings."))?;
-    if !out.status.success() {
-        return Err(error_text(&String::from_utf8_lossy(&out.stderr)));
-    }
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Unexpected output from yt-dlp: {e}"))?;
+    let (v, more) = details_json(s, t, url)?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let uploader = text(&v, "uploader").or_else(|| text(&v, "channel"));
     let title = text(&v, "title").unwrap_or_else(|| url.to_string());
 
     if v.get("_type").and_then(Value::as_str) == Some("playlist") {
-        let entries = v
-            .get("entries")
-            .and_then(Value::as_array)
-            .map(|a| a.as_slice())
-            .unwrap_or_default()
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| {
-                let item = text(e, "url")
-                    .or_else(|| text(e, "webpage_url"))
-                    .or_else(|| text(e, "id").map(|id| format!("https://www.youtube.com/watch?v={id}")))?;
-                Some(Entry {
-                    title: text(e, "title").unwrap_or_else(|| item.clone()),
-                    url: item,
-                    duration: e.get("duration").and_then(Value::as_f64),
-                    selected: true,
-                    playlist: Some(PlaylistRef { url: url.to_string(), title: title.clone(), index: i + 1 }),
-                })
-            })
-            .collect();
-        Ok(MediaInfo { url: url.to_string(), errors: vec![], album: None, title, uploader, is_playlist: true, entries })
+        let list = v.get("entries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let entries = entries_from(list, url, &title, 0);
+        let info = MediaInfo {
+            url: url.to_string(),
+            errors: vec![],
+            album: None,
+            title,
+            uploader,
+            is_playlist: true,
+            entries,
+            loading_more: false,
+        };
+        Ok((info, more))
     } else {
         let entry = Entry {
             title: title.clone(),
@@ -430,7 +528,7 @@ fn fetch_inner(s: &Settings, t: &ToolStatus, url: &str) -> Result<MediaInfo, Str
             selected: true,
             playlist: None,
         };
-        Ok(MediaInfo {
+        let info = MediaInfo {
             url: url.to_string(),
             errors: vec![],
             album: crate::chapters::album_from_info(&v),
@@ -438,7 +536,9 @@ fn fetch_inner(s: &Settings, t: &ToolStatus, url: &str) -> Result<MediaInfo, Str
             uploader,
             is_playlist: false,
             entries: vec![entry],
-        })
+            loading_more: false,
+        };
+        Ok((info, None))
     }
 }
 

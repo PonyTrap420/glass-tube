@@ -3,6 +3,7 @@
 mod bundled;
 mod chapters;
 mod chrome;
+mod fastfetch;
 mod logo;
 mod settings;
 mod ytdlp;
@@ -78,6 +79,15 @@ struct YtApp {
     album_year: String,
     /// Which songs of the album to keep.
     album_picked: Vec<bool>,
+    /// Details already fetched, by link, so fetching one again is instant.
+    fetch_cache: std::collections::HashMap<String, MediaInfo>,
+    /// The link(s) of the fetch in flight, or of the last one started.
+    fetch_key: String,
+    /// When the link field last changed, to fetch on its own once typing stops.
+    url_seen: String,
+    url_changed_at: f64,
+    /// Id of the fetch whose later pages are welcome.
+    fetch_id: u64,
 }
 
 fn clock(secs: f64) -> String {
@@ -125,6 +135,18 @@ const NAME_PRESETS: &[(&str, &str, &str)] = &[
         "Rick Astley - Never Gonna Give You Up (Official Video).mp3",
     ),
 ];
+
+/// Whether the text looks like a whole link, worth fetching without a click.
+fn looks_like_link(s: &str) -> bool {
+    let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or(s);
+    !s.contains(char::is_whitespace)
+        && (rest.starts_with("www.youtube.com/")
+            || rest.starts_with("youtube.com/")
+            || rest.starts_with("m.youtube.com/")
+            || rest.starts_with("music.youtube.com/")
+            || rest.starts_with("youtu.be/"))
+        && rest.len() > 16
+}
 
 const LENGTHS: &[&str] = &["Any length", "Under 4 min", "Under 10 min", "Over 10 min", "Over 30 min"];
 
@@ -250,6 +272,11 @@ impl YtApp {
             album_artist: String::new(),
             album_year: String::new(),
             album_picked: Vec::new(),
+            fetch_cache: Default::default(),
+            fetch_key: String::new(),
+            url_seen: String::new(),
+            url_changed_at: 0.0,
+            fetch_id: 0,
         }
     }
 
@@ -281,9 +308,26 @@ impl YtApp {
         }
     }
 
+    fn show_info(&mut self, info: MediaInfo) {
+        self.range_from = 1.0;
+        self.range_to = info.entries.len().max(1) as f32;
+        self.length_filter = 0;
+        self.split_album = info.album.is_some() && chapters::title_says_album(&info.title);
+        self.album_artist = info.album.as_ref().and_then(|a| a.artist.clone()).unwrap_or_default();
+        self.album_year = info.album.as_ref().and_then(|a| a.year.clone()).unwrap_or_default();
+        self.album_picked = vec![true; info.album.as_ref().map_or(0, |a| a.tracks.len())];
+        self.info = Some(info);
+    }
+
     fn start_fetch(&mut self) {
         let links = self.links();
         if links.is_empty() || self.fetching {
+            return;
+        }
+        self.fetch_key = links.join("\n");
+        if let Some(info) = self.fetch_cache.get(&self.fetch_key).cloned() {
+            self.fetch_error = None;
+            self.show_info(info);
             return;
         }
         self.fetching = true;
@@ -292,7 +336,7 @@ impl YtApp {
         let (s, t, tx, wake) =
             (self.settings.clone(), self.tools.clone().unwrap_or_default(), self.tx.clone(), self.wake_fn());
         if links.len() == 1 {
-            ytdlp::fetch(s, t, links.into_iter().next().unwrap(), tx, wake);
+            self.fetch_id = ytdlp::fetch(s, t, links.into_iter().next().unwrap(), tx, wake);
         } else {
             ytdlp::fetch_many(s, t, links, tx, wake);
         }
@@ -305,16 +349,30 @@ impl YtApp {
                     self.fetching = false;
                     match r {
                         Ok(info) => {
-                            self.range_from = 1.0;
-                            self.range_to = info.entries.len().max(1) as f32;
-                            self.length_filter = 0;
-                            self.split_album = info.album.is_some() && chapters::title_says_album(&info.title);
-                            self.album_artist = info.album.as_ref().and_then(|a| a.artist.clone()).unwrap_or_default();
-                            self.album_year = info.album.as_ref().and_then(|a| a.year.clone()).unwrap_or_default();
-                            self.album_picked = vec![true; info.album.as_ref().map_or(0, |a| a.tracks.len())];
-                            self.info = Some(info);
+                            if self.fetch_cache.len() > 50 {
+                                self.fetch_cache.clear();
+                            }
+                            if !info.loading_more {
+                                self.fetch_cache.insert(self.fetch_key.clone(), info.clone());
+                            }
+                            self.show_info(info);
                         }
                         Err(e) => self.fetch_error = Some(e),
+                    }
+                }
+                Msg::FetchedMore { fetch, entries, done } => {
+                    let Some(info) = self.info.as_mut().filter(|_| fetch == self.fetch_id) else {
+                        continue;
+                    };
+                    // Keep "to" at the end when it was at the end.
+                    let at_end = self.range_to.round() as usize >= info.entries.len();
+                    info.entries.extend(entries);
+                    if at_end {
+                        self.range_to = info.entries.len().max(1) as f32;
+                    }
+                    if done {
+                        info.loading_more = false;
+                        self.fetch_cache.insert(self.fetch_key.clone(), info.clone());
                     }
                 }
                 Msg::Tools(t) => self.tools = Some(t),
@@ -745,6 +803,23 @@ impl YtApp {
                 open = ui.add(Button::new("Open").small()).clicked();
             });
         });
+        // Fetch on its own a moment after a link is typed or pasted.
+        if !self.many_links {
+            let now = ui.ctx.time;
+            if self.url != self.url_seen {
+                self.url_seen = self.url.clone();
+                self.url_changed_at = now;
+            }
+            let link = self.url.trim();
+            let pending = looks_like_link(link) && link != self.fetch_key;
+            if pending && !self.fetching {
+                if now - self.url_changed_at >= 0.35 {
+                    fetch = true;
+                } else {
+                    ui.ctx.request_repaint();
+                }
+            }
+        }
         if fetch {
             self.start_fetch();
         }
@@ -793,7 +868,8 @@ impl YtApp {
                     meta.push(u.clone());
                 }
                 if info.is_playlist {
-                    meta.push(format!("{} videos", info.entries.len()));
+                    let more = if info.loading_more { "+" } else { "" };
+                    meta.push(format!("{}{more} videos", info.entries.len()));
                 }
                 if !info.errors.is_empty() {
                     meta.push(format!("{} links failed", info.errors.len()));
@@ -910,6 +986,10 @@ impl YtApp {
                             info.entries.iter_mut().for_each(|e| e.selected = false);
                         }
                         ui.caption(&format!("{count} of {} selected", info.entries.len()));
+                        if info.loading_more {
+                            ui.spinner();
+                            ui.caption("Loading more…");
+                        }
                     });
                     // Pick by position and length, for long playlists.
                     let n = info.entries.len().max(1) as f32;
@@ -1289,6 +1369,8 @@ impl App for YtApp {
         self.logo = Some(ctx.add_image(size, size, logo::render(size)));
         ctx.theme.accent = Color::hex(0xff2d55);
         self.check_tools();
+        // Gets the background yt-dlp ready before the first link is pasted.
+        fastfetch::warm_up();
     }
 
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
