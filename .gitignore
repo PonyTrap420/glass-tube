@@ -2,6 +2,8 @@
 /dist
 # ffmpeg is downloaded by scripts/fetch-ffmpeg.ps1 (its DLLs are too big for git).
 /vendor/ffmpeg/
+# yt-dlp and QuickJS are downloaded by scripts/fetch-ytdlp.ps1.
+/vendor/yt-dlp/
 *.pdb
 .vscode/
 .idea/

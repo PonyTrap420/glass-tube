@@ -39,8 +39,13 @@ pub struct ToolStatus {
     pub latest_ytdlp: Option<String>,
     /// Whether ffmpeg is the copy built into the app.
     pub ffmpeg_bundled: bool,
+    /// Whether yt-dlp is the copy built into the app.
+    pub ytdlp_bundled: bool,
     /// The JavaScript runtime yt-dlp can use for YouTube, such as deno or node.
     pub js: Option<String>,
+    /// What to pass to --js-runtimes for it. None for deno, which yt-dlp
+    /// looks for by itself.
+    pub js_arg: Option<String>,
 }
 
 pub enum UpdateState {
@@ -86,8 +91,8 @@ impl ToolStatus {
 fn site_args(s: &Settings, t: &ToolStatus) -> Vec<String> {
     let mut a = Vec::new();
     // yt-dlp looks for deno by itself; any other runtime has to be named.
-    if let Some(js) = t.js.as_deref().filter(|js| *js != "deno") {
-        a.extend(["--js-runtimes".into(), js.to_string()]);
+    if let Some(js) = &t.js_arg {
+        a.extend(["--js-runtimes".into(), js.clone()]);
     }
     if s.remote_solver {
         a.extend(["--remote-components".into(), "ejs:github".into()]);
@@ -211,8 +216,42 @@ fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 }
 
 fn ytdlp(s: &Settings) -> Command {
-    let program = if s.ytdlp_path.trim().is_empty() { "yt-dlp" } else { s.ytdlp_path.trim() };
-    command(program)
+    command(locate_ytdlp(s).0)
+}
+
+/// The yt-dlp to use: the one set in Settings, else the bundled one, else
+/// whatever is on PATH. Also says whether it is the bundled one.
+fn locate_ytdlp(s: &Settings) -> (PathBuf, bool) {
+    let p = s.ytdlp_path.trim();
+    if !p.is_empty() {
+        return (p.into(), false);
+    }
+    if crate::bundled::YTDLP_AVAILABLE {
+        match crate::bundled::ytdlp_dir() {
+            Ok(dir) => return (dir.join(exe("yt-dlp")), true),
+            Err(e) => log_error(e.as_str()),
+        }
+    }
+    ("yt-dlp".into(), false)
+}
+
+/// A program's file name on this system.
+fn exe(name: &str) -> String {
+    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+}
+
+/// The JavaScript runtime for YouTube's challenges: deno, node or bun when
+/// one is installed, else the QuickJS that comes with the bundled yt-dlp.
+/// Returns its name and the value for --js-runtimes.
+fn locate_js(bundled_ytdlp: Option<&Path>) -> Option<(String, Option<String>)> {
+    if let Some(p) = ["deno", "node", "bun"]
+        .into_iter()
+        .find(|p| command(p).arg("--version").output().is_ok_and(|o| o.status.success()))
+    {
+        return Some((p.to_string(), (p != "deno").then(|| p.to_string())));
+    }
+    let qjs = bundled_ytdlp?.parent()?.join(exe("qjs"));
+    qjs.is_file().then(|| ("QuickJS".to_string(), Some(format!("quickjs:{}", qjs.to_string_lossy()))))
 }
 
 /// The ffmpeg to use: the one set in Settings, else the bundled one, else
@@ -246,19 +285,30 @@ fn first_line(out: &[u8]) -> String {
 
 pub fn check_tools(s: Settings, tx: Sender<Msg>, wake: impl Fn() + Send + 'static) {
     std::thread::spawn(move || {
-        let ytdlp =
-            ytdlp(&s).arg("--version").output().ok().filter(|o| o.status.success()).map(|o| first_line(&o.stdout));
+        let (ytdlp_program, ytdlp_bundled) = locate_ytdlp(&s);
+        let ytdlp = command(&ytdlp_program)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| first_line(&o.stdout));
         let (program, ffmpeg_location, ffmpeg_bundled) = locate_ffmpeg(&s);
         let ffmpeg = command(program).arg("-version").output().ok().filter(|o| o.status.success()).map(|o| {
             let l = first_line(&o.stdout);
             l.split_whitespace().nth(2).unwrap_or(&l).to_string()
         });
-        let js = ["deno", "node", "bun"]
-            .into_iter()
-            .find(|p| command(p).arg("--version").output().is_ok_and(|o| o.status.success()))
-            .map(str::to_string);
+        let (js, js_arg) = locate_js(ytdlp_bundled.then_some(ytdlp_program.as_path())).unzip();
         let latest_ytdlp = if ytdlp.is_some() { latest_ytdlp() } else { None };
-        let _ = tx.send(Msg::Tools(ToolStatus { ytdlp, ffmpeg, ffmpeg_location, latest_ytdlp, ffmpeg_bundled, js }));
+        let _ = tx.send(Msg::Tools(ToolStatus {
+            ytdlp,
+            ffmpeg,
+            ffmpeg_location,
+            latest_ytdlp,
+            ffmpeg_bundled,
+            ytdlp_bundled,
+            js,
+            js_arg: js_arg.flatten(),
+        }));
         wake();
     });
 }
@@ -393,15 +443,40 @@ fn fetch_inner(s: &Settings, t: &ToolStatus, url: &str) -> Result<MediaInfo, Str
 }
 
 fn error_text(stderr: &str) -> String {
-    stderr
+    let line = stderr
         .lines()
         .rev()
         .find(|l| l.starts_with("ERROR"))
         .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
         .unwrap_or("yt-dlp failed")
         .trim_start_matches("ERROR: ")
-        .trim()
-        .to_string()
+        .trim();
+    explain(line)
+}
+
+/// Puts YouTube's sign-in errors in plain words. yt-dlp ends them with advice
+/// to pass browser cookies, which reads as if downloading needs an account.
+/// It doesn't: these are YouTube's bot check and its age gate.
+fn explain(error: &str) -> String {
+    let lower = error.to_lowercase();
+    if lower.contains("not a bot") {
+        return "YouTube wants to check that this isn't a bot. You don't need to sign in: wait a few minutes \
+                and try again, and turn off any VPN or proxy."
+            .into();
+    }
+    if lower.contains("confirm your age")
+        || lower.contains("age-restricted")
+        || lower.contains("inappropriate for some users")
+    {
+        return "This video is age-restricted. YouTube only plays it for signed-in accounts, so Glass Tube can't \
+                download it."
+            .into();
+    }
+    // Any other error: keep YouTube's reason, drop the advice about cookies.
+    match error.find(". Use --cookies") {
+        Some(i) => format!("{}.", &error[..i]),
+        None => error.to_string(),
+    }
 }
 
 /// Turns a playlist title into a folder name that works on every system.
@@ -803,7 +878,54 @@ fn win_reveal(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::channel_home;
+    use super::{ToolStatus, channel_home, error_text, site_args};
+    use crate::settings::Settings;
+
+    #[test]
+    fn bot_check_does_not_ask_to_sign_in() {
+        let stderr = "WARNING: [youtube] something\nERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you\u{2019}re not a bot. \
+                      Use --cookies-from-browser or --cookies for the authentication. See  \
+                      https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually \
+                      pass cookies.";
+        let e = error_text(stderr);
+        assert!(e.contains("You don't need to sign in"), "{e}");
+        assert!(!e.contains("cookies"), "{e}");
+    }
+
+    #[test]
+    fn age_gate_is_explained() {
+        let e = error_text(
+            "ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users. \
+             Use --cookies-from-browser or --cookies for the authentication.",
+        );
+        assert!(e.contains("age-restricted"), "{e}");
+    }
+
+    #[test]
+    fn cookie_advice_is_dropped_from_other_errors() {
+        assert_eq!(
+            error_text(
+                "ERROR: [youtube] abc: Please sign in. Use --cookies-from-browser or --cookies for the authentication."
+            ),
+            "[youtube] abc: Please sign in."
+        );
+        assert_eq!(error_text("ERROR: [youtube] abc: Video unavailable"), "[youtube] abc: Video unavailable");
+    }
+
+    #[test]
+    fn js_runtime_is_passed_on() {
+        let s = Settings::default();
+        let none = ToolStatus { js: Some("deno".into()), ..Default::default() };
+        assert!(!site_args(&s, &none).contains(&"--js-runtimes".to_string()));
+        let qjs = ToolStatus {
+            js: Some("QuickJS".into()),
+            js_arg: Some(r"quickjs:C:\Users\me\AppData\Local\ytdl-glass\ytdlp-1\qjs.exe".into()),
+            ..Default::default()
+        };
+        let a = site_args(&s, &qjs);
+        assert_eq!(a[0], "--js-runtimes");
+        assert!(a[1].starts_with("quickjs:C:"));
+    }
 
     #[test]
     fn channel_links() {
