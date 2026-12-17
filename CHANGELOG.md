@@ -4,6 +4,18 @@ All notable changes to Glass Tube are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-17
+
+### Changed
+- Fetching is near-instant: a single YouTube video takes about 0.5 s instead of about 4 s. Its page is read
+  directly instead of running yt-dlp.
+- Playlists and channels use a yt-dlp kept running in the background, when yt-dlp is installed
+  through Python. It skips the format list (about 1 s).
+- Long lists show their first 100 videos at once while the rest load (a 1,700-video channel:
+  1.2 s instead of 18 s).
+- When a plain yt-dlp run is used, it also skips the format list.
+- Links fetch on their own after pasting or typing, and fetching a link again is instant.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
@@ -33,5 +45,6 @@ First release.
 - ffmpeg built into the exe.
 - Custom glass title bar, logo and dark/light mode.
 
+[0.3.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.3.0
 [0.2.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.2.0
 [0.1.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.1.0
