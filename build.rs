@@ -59,6 +59,9 @@ struct Bundle {
     program: &'static str,
 }
 
+/// The zstd window, as a power of two. src/bundled.rs allows up to this.
+const WINDOW_LOG: u32 = 28;
+
 const BUNDLES: &[Bundle] = &[
     Bundle { name: "ffmpeg", folder: "ffmpeg", program: "ffmpeg" },
     Bundle { name: "ytdlp", folder: "yt-dlp", program: "yt-dlp" },
@@ -112,6 +115,10 @@ fn pack(b: &Bundle, dir: &Path, out_dir: &Path) -> Option<PathBuf> {
         let threads = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
         let _ = enc.multithread(threads);
         let _ = enc.long_distance_matching(true);
+        // A 256 MB window lets the second of two near-identical programs
+        // (Linux's static ffmpeg and ffprobe are 170 MB each) compress to
+        // almost nothing. The app allows this window when it unpacks.
+        let _ = enc.window_log(WINDOW_LOG);
         enc.write_all(&raw).unwrap();
         enc.finish().unwrap();
         fs::write(&stamp, &id).unwrap();

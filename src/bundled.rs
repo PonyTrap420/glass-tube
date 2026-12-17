@@ -88,6 +88,18 @@ fn unpack(name: &str, label: &str, id: &str, pack: fn() -> Result<&'static [u8],
     unpack_into(&base, name, label, id, pack)
 }
 
+/// Decompresses a pack. build.rs packs with a window of up to 256 MB, more
+/// than zstd allows by default when decompressing.
+#[cfg(any(test, bundled_ffmpeg, bundled_ytdlp))]
+fn decompress(pack: &[u8]) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut d = zstd::stream::Decoder::new(pack)?;
+    d.window_log_max(28)?;
+    let mut out = Vec::new();
+    d.read_to_end(&mut out)?;
+    Ok(out)
+}
+
 #[cfg(any(test, bundled_ffmpeg, bundled_ytdlp))]
 fn unpack_into(
     base: &std::path::Path,
@@ -104,7 +116,7 @@ fn unpack_into(
         return Ok(dir);
     }
 
-    let raw = zstd::stream::decode_all(pack()?).map_err(|e| format!("Could not unpack {label}: {e}"))?;
+    let raw = decompress(pack()?).map_err(|e| format!("Could not unpack {label}: {e}"))?;
     let damaged = || format!("The bundled {label} is damaged");
     // Unpack next to the target and rename, so a crash never leaves half a folder.
     let tmp = base.join(format!("{name}-tmp-{}", std::process::id()));
@@ -126,6 +138,12 @@ fn unpack_into(
             return Err(damaged());
         }
         fs::write(tmp.join(&file), data).map_err(|e| e.to_string())?;
+        // On macOS and Linux the programs need to be executable.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(tmp.join(&file), fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        }
     }
     fs::write(tmp.join(".complete"), b"").map_err(|e| e.to_string())?;
     if fs::rename(&tmp, &dir).is_err() {
@@ -191,6 +209,32 @@ mod tests {
         let again = unpack_into(&base, "ytdlp", "yt-dlp", "abc", || Err("not read".into())).unwrap();
         assert_eq!(std::fs::read(again.join("yt-dlp.exe")).unwrap(), b"updated");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unpacked_programs_can_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = temp_base("exec");
+        let pack = pack_of(&[("yt-dlp", b"#!/bin/sh\n")]);
+        let dir = unpack_into(&base, "ytdlp", "yt-dlp", "abc", || Ok(pack)).unwrap();
+        let mode = std::fs::metadata(dir.join("yt-dlp")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn reads_packs_with_a_large_window() {
+        use std::io::Write;
+        // Packed the way build.rs packs, without a known size, so the frame
+        // asks for the whole 256 MB window.
+        let mut enc = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+        enc.long_distance_matching(true).unwrap();
+        enc.window_log(28).unwrap();
+        enc.write_all(b"ffmpeg").unwrap();
+        let packed = enc.finish().unwrap();
+        assert!(zstd::stream::decode_all(&packed[..]).is_err());
+        assert_eq!(decompress(&packed).unwrap(), b"ffmpeg");
     }
 
     #[test]

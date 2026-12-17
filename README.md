@@ -54,32 +54,23 @@ Built in Rust on [rust-glass](https://crates.io/crates/rust-glass) and [yt-dlp](
 
 ## Install
 
-Get the download for your system from the [latest release](https://github.com/PonyTrap420/glass-tube/releases/latest).
+Get the download for your system from the [latest release](https://github.com/PonyTrap420/glass-tube/releases/latest). On every system, yt-dlp, ffmpeg and a small JavaScript engine for YouTube's challenges are built in, so nothing else is needed, and no YouTube account either.
 
 ### Windows
 
-Download **GlassTube.exe** and run it. yt-dlp, ffmpeg and a small JavaScript engine for YouTube's challenges are built in, so nothing else is needed, and no YouTube account either.
+Download **GlassTube.exe** and run it.
 
 ### macOS (Apple Silicon and Intel)
 
-1. Install yt-dlp and ffmpeg with [Homebrew](https://brew.sh):
-   ```sh
-   brew install yt-dlp ffmpeg deno
-   ```
-2. Download **GlassTube-macos-universal.zip**, unzip it, and move **Glass Tube** to Applications.
-3. The app isn't notarized by Apple, so the first time, right-click it and choose **Open**. If macOS says it's damaged, run:
+1. Download **GlassTube-macos-universal.zip**, unzip it, and move **Glass Tube** to Applications.
+2. The app isn't notarized by Apple, so the first time, right-click it and choose **Open**. If macOS says it's damaged, run:
    ```sh
    xattr -dr com.apple.quarantine "/Applications/Glass Tube.app"
    ```
 
 ### Linux (x64)
 
-1. Install yt-dlp and ffmpeg, for example:
-   ```sh
-   sudo apt install ffmpeg pipx && pipx install yt-dlp
-   ```
-   For the best YouTube quality, also install [Deno](https://deno.com) or [Node.js](https://nodejs.org).
-2. Download **GlassTube-linux-x64.tar.gz**, then:
+Download **GlassTube-linux-x64.tar.gz**, then:
    ```sh
    tar -xzf GlassTube-linux-x64.tar.gz
    ./glass-tube-linux-x64/install.sh
@@ -101,6 +92,13 @@ cd glass-tube
 cargo run --release
 ```
 
+On macOS and Linux, one script fetches all three (`macos-arm64`, `macos-x64` or `linux-x64`):
+
+```sh
+./scripts/fetch-tools.sh linux-x64   # optional: bundles ffmpeg, yt-dlp and QuickJS
+cargo run --release
+```
+
 Without these scripts, the app uses the ffmpeg and yt-dlp on your PATH, or the ones set in Settings.
 
 ## How it works
@@ -115,7 +113,7 @@ Without these scripts, the app uses the ffmpeg and yt-dlp on your PATH, or the o
 | [`src/logo.rs`](src/logo.rs) | Draws the logo in code, for the window, taskbar and exe icon |
 | [`build.rs`](build.rs) | Makes the icon and packs `vendor/ffmpeg` and `vendor/yt-dlp` into the exe with zstd |
 
-Settings are saved in `%APPDATA%\ytdl-glass\settings.json`. The built-in ffmpeg and yt-dlp unpack to `%LOCALAPPDATA%\ytdl-glass`, and **Update yt-dlp** updates the built-in copy there.
+Settings are saved in `%APPDATA%\ytdl-glass\settings.json` (`~/Library/Application Support/ytdl-glass` on macOS, `~/.config/ytdl-glass` on Linux). The built-in ffmpeg and yt-dlp unpack to `%LOCALAPPDATA%\ytdl-glass` (`~/Library/Application Support/ytdl-glass` on macOS, `~/.local/share/ytdl-glass` on Linux), and **Update yt-dlp** updates the built-in copy there.
 
 ## FAQ
 
@@ -129,7 +127,7 @@ YouTube is hiding formats. Update yt-dlp (Settings, Update yt-dlp). If it still 
 rust-glass has an egui-like API, but its glass needs to see what's drawn beneath it, and egui draws everything in one pass. The two can't be combined yet, so Glass Tube uses rust-glass directly.
 
 **Does it work on macOS or Linux?**
-Yes. See [Install](#install). On macOS and Linux, yt-dlp and ffmpeg come from your system instead of being built in, and the app uses the system's title bar. It's developed mostly on Windows, so please [report](https://github.com/PonyTrap420/glass-tube/issues) anything that looks off.
+Yes. See [Install](#install). yt-dlp and ffmpeg are built in there too, and the app uses the system's title bar. It's developed mostly on Windows, so please [report](https://github.com/PonyTrap420/glass-tube/issues) anything that looks off.
 
 ## Contributing
 
@@ -139,7 +137,7 @@ Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 Glass Tube is released under the [MIT License](LICENSE).
 
-Release builds include ffmpeg from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds), which is licensed under the GPL, [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), and [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT). Their licenses ship next to the exe in the release zip.
+Release builds include ffmpeg, which is licensed under the GPL: on Windows and Linux from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds), on macOS the static builds packaged by [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static). They also include [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT). Their licenses ship in each download: next to the exe on Windows, in the folder on Linux, and in the app's Resources folder on macOS.
 
 > [!NOTE]
 > Only download content you own or have permission to download, and follow YouTube's Terms of Service and the copyright laws of your country. Glass Tube is not affiliated with YouTube or Google.
