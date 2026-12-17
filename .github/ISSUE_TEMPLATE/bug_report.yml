@@ -25,7 +25,7 @@ body:
     attributes:
       label: Versions
       description: Glass Tube version, and the yt-dlp version shown in the sidebar.
-      placeholder: "Glass Tube 0.2.0, yt-dlp 2026.12.12"
+      placeholder: "Glass Tube 0.5.0, yt-dlp 2026.12.12"
     validations:
       required: true
   - type: input
