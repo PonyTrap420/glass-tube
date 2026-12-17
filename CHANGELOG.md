@@ -4,6 +4,15 @@ All notable changes to Glass Tube are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- yt-dlp is built into the exe, like ffmpeg, so it no longer has to be installed. "Update yt-dlp" updates the built-in copy.
+- QuickJS comes with it, so yt-dlp can solve YouTube's JavaScript challenges without deno or node.
+
+### Changed
+- YouTube's "Sign in to confirm you're not a bot" error now says plainly that no sign-in is needed, and errors no longer suggest passing browser cookies.
+
 ## [0.1.0] - 2026-12-16
 
 First release.

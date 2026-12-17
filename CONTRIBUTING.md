@@ -14,6 +14,7 @@ If it still fails, it's likely a [yt-dlp issue](https://github.com/yt-dlp/yt-dlp
 
 ```powershell
 ./scripts/fetch-ffmpeg.ps1   # optional, bundles ffmpeg
+./scripts/fetch-ytdlp.ps1    # optional, bundles yt-dlp and QuickJS
 cargo run --release
 ```
 
@@ -31,4 +32,4 @@ CI runs the same checks on every pull request.
 
 1. Update the version in `Cargo.toml` and add an entry to `CHANGELOG.md`.
 2. Tag the commit: `git tag v0.2.0` and `git push --tags`.
-3. The Release workflow builds GlassTube.exe with ffmpeg bundled and publishes it.
+3. The Release workflow builds GlassTube.exe with ffmpeg and yt-dlp bundled and publishes it.

@@ -22,6 +22,9 @@ jobs:
       - name: Fetch ffmpeg to bundle
         shell: pwsh
         run: ./scripts/fetch-ffmpeg.ps1
+      - name: Fetch yt-dlp and QuickJS to bundle
+        shell: pwsh
+        run: ./scripts/fetch-ytdlp.ps1
       - name: Build
         run: cargo build --release
       - name: Package
@@ -30,6 +33,8 @@ jobs:
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item target/release/glass-tube.exe dist/GlassTube.exe
           Copy-Item vendor/ffmpeg/LICENSE.txt dist/FFMPEG-LICENSE.txt
+          Copy-Item vendor/yt-dlp/YT-DLP-LICENSE.txt dist/YT-DLP-LICENSE.txt
+          Copy-Item vendor/yt-dlp/QUICKJS-LICENSE.txt dist/QUICKJS-LICENSE.txt
           Copy-Item LICENSE dist/LICENSE.txt
           Compress-Archive -Path dist/* -DestinationPath GlassTube-windows-x64.zip
           (Get-FileHash dist/GlassTube.exe -Algorithm SHA256).Hash.ToLower() + "  GlassTube.exe" | Out-File -Encoding ascii SHA256SUMS.txt

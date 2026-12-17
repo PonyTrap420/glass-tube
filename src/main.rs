@@ -138,6 +138,7 @@ fn tool_status(ui: &mut Ui, tools: Option<&ytdlp::ToolStatus>, dark: bool) {
             let yt = match (&t.ytdlp, ytdlp::update_state(t)) {
                 (None, _) => ("missing".to_string(), Color::RED),
                 (Some(v), ytdlp::UpdateState::Available(_)) => (v.clone(), Color::ORANGE),
+                (Some(v), _) if t.ytdlp_bundled => (format!("{v}, built in"), Color::GREEN),
                 (Some(v), _) => (v.clone(), Color::GREEN),
             };
             let ff = match (&t.ffmpeg, t.ffmpeg_bundled) {
@@ -751,9 +752,11 @@ impl YtApp {
             if t.ytdlp.is_none() {
                 ui.card(|ui| {
                     ui.strong("yt-dlp was not found");
-                    ui.secondary(
-                        "Install it (winget install yt-dlp, or pip install yt-dlp) or set its path in Settings.",
-                    );
+                    ui.secondary(if bundled::YTDLP_AVAILABLE {
+                        "The built-in yt-dlp could not be started. Check that your antivirus didn't remove it, or set another yt-dlp in Settings."
+                    } else {
+                        "Install it (winget install yt-dlp, or pip install yt-dlp) or set its path in Settings."
+                    });
                 });
             } else if t.ffmpeg.is_none() {
                 ui.card(|ui| {
@@ -1159,7 +1162,11 @@ impl YtApp {
             let s = &mut self.settings;
             let yt = match &tools {
                 None => "Checking…".to_string(),
-                Some(t) => t.ytdlp.clone().map(|v| format!("Found, version {v}")).unwrap_or("Not found".into()),
+                Some(t) => match (&t.ytdlp, t.ytdlp_bundled) {
+                    (Some(v), true) => format!("Built in, version {v}"),
+                    (Some(v), false) => format!("Found, version {v}"),
+                    (None, _) => "Not found".into(),
+                },
             };
             let ff = match &tools {
                 None => "Checking…".to_string(),
@@ -1172,7 +1179,11 @@ impl YtApp {
             SettingsRow::new("yt-dlp").icon(Icon::Download, Color::RED).show(ui, |ui| {
                 ui.caption(&yt);
             });
-            ui.add(TextEdit::new(&mut s.ytdlp_path).hint("Path to yt-dlp (leave empty to use PATH)"));
+            ui.add(TextEdit::new(&mut s.ytdlp_path).hint(if bundled::YTDLP_AVAILABLE {
+                "Path to another yt-dlp (leave empty to use the built-in one)"
+            } else {
+                "Path to yt-dlp (leave empty to use PATH)"
+            }));
             SettingsRow::new("ffmpeg").icon(Icon::Music, Color::GREEN).show(ui, |ui| {
                 ui.caption(&ff);
             });
@@ -1204,7 +1215,11 @@ impl YtApp {
             });
             let js = match &tools {
                 None => "Checking…".to_string(),
-                Some(t) => t.js.clone().map(|v| format!("Using {v}")).unwrap_or("None found".into()),
+                Some(t) => match (&t.js, &t.js_arg) {
+                    (Some(v), Some(a)) if a.starts_with("quickjs:") => format!("Using {v}, built in"),
+                    (Some(v), _) => format!("Using {v}"),
+                    (None, _) => "None found".into(),
+                },
             };
             SettingsRow::new("JavaScript runtime").icon(Icon::Flash, Color::YELLOW).show(ui, |ui| {
                 ui.caption(&js);
@@ -1212,9 +1227,11 @@ impl YtApp {
             SettingsRow::new("YouTube challenge solver").icon(Icon::Link, Color::PURPLE).show(ui, |ui| {
                 ui.add(Toggle::new(&mut s.remote_solver));
             });
-            ui.caption(
-                "YouTube now hides most formats unless yt-dlp can solve a JavaScript challenge. That needs a runtime (deno or node) and yt-dlp's solver script. Turn this on to let yt-dlp download the script from GitHub (--remote-components ejs:github), or install it locally with: pip install -U yt-dlp-ejs",
-            );
+            ui.caption(if bundled::YTDLP_AVAILABLE {
+                "YouTube hides most formats, and asks more often to check for bots, unless yt-dlp can solve a JavaScript challenge. The built-in yt-dlp has the solver script and comes with QuickJS to run it; deno or node are used instead when installed, as they are faster. Turn this on only if yt-dlp reports that the solver script is missing: it lets yt-dlp download it from GitHub (--remote-components ejs:github)."
+            } else {
+                "YouTube now hides most formats unless yt-dlp can solve a JavaScript challenge. That needs a runtime (deno or node) and yt-dlp's solver script. Turn this on to let yt-dlp download the script from GitHub (--remote-components ejs:github), or install it locally with: pip install -U yt-dlp-ejs"
+            });
             ui.horizontal(|ui| {
                 ui.hyperlink("Get yt-dlp", "https://github.com/yt-dlp/yt-dlp#installation");
                 ui.hyperlink("Get ffmpeg", "https://ffmpeg.org/download.html");

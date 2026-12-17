@@ -6,7 +6,7 @@
 
 **A fast YouTube video, audio and playlist downloader for Windows, with a Liquid Glass interface.**
 
-Built in Rust on [rust-glass](https://crates.io/crates/rust-glass) and [yt-dlp](https://github.com/yt-dlp/yt-dlp), with ffmpeg built in.
+Built in Rust on [rust-glass](https://crates.io/crates/rust-glass) and [yt-dlp](https://github.com/yt-dlp/yt-dlp), with yt-dlp and ffmpeg built in.
 
 [![CI](https://github.com/PonyTrap420/glass-tube/actions/workflows/ci.yml/badge.svg)](https://github.com/PonyTrap420/glass-tube/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/PonyTrap420/glass-tube?color=e0245e)](https://github.com/PonyTrap420/glass-tube/releases/latest)
@@ -55,14 +55,10 @@ Built in Rust on [rust-glass](https://crates.io/crates/rust-glass) and [yt-dlp](
 ## Install
 
 1. Download **GlassTube.exe** from the [latest release](https://github.com/PonyTrap420/glass-tube/releases/latest).
-2. Install yt-dlp, if you don't have it yet:
-   ```powershell
-   winget install yt-dlp.yt-dlp
-   ```
-3. Run GlassTube.exe. ffmpeg is built in, so nothing else is needed.
+2. Run it. yt-dlp, ffmpeg and a small JavaScript engine for YouTube's challenges are built in, so nothing else is needed, and no YouTube account either.
 
 > [!TIP]
-> YouTube now hides most formats from tools that can't solve its JavaScript challenge. For the best quality, install a JavaScript runtime ([Node.js](https://nodejs.org) or [Deno](https://deno.com)) and yt-dlp's solver with `pip install -U yt-dlp-ejs`, or turn on **YouTube challenge solver** in Settings.
+> YouTube hides formats from tools that can't solve its JavaScript challenge. Glass Tube brings [QuickJS](https://github.com/quickjs-ng/quickjs) for this; if [Deno](https://deno.com) or [Node.js](https://nodejs.org) is installed, it's used instead, as it's faster.
 
 ## Build from source
 
@@ -72,10 +68,11 @@ You need [Rust](https://rustup.rs) (stable) and a GPU with DirectX 12 or Vulkan.
 git clone https://github.com/PonyTrap420/glass-tube
 cd glass-tube
 ./scripts/fetch-ffmpeg.ps1   # optional: bundles ffmpeg into the exe
+./scripts/fetch-ytdlp.ps1    # optional: bundles yt-dlp and QuickJS into the exe
 cargo run --release
 ```
 
-Without `fetch-ffmpeg.ps1`, the app uses the ffmpeg on your PATH, or the one set in Settings.
+Without these scripts, the app uses the ffmpeg and yt-dlp on your PATH, or the ones set in Settings.
 
 ## How it works
 
@@ -85,16 +82,19 @@ Without `fetch-ffmpeg.ps1`, the app uses the ffmpeg on your PATH, or the one set
 | [`src/ytdlp.rs`](src/ytdlp.rs) | Runs yt-dlp, reads its progress, and builds its arguments |
 | [`src/chapters.rs`](src/chapters.rs) | Finds the songs in a full-album video and cuts them with ffmpeg |
 | [`src/chrome.rs`](src/chrome.rs) | The custom title bar (Win32) |
-| [`src/bundled.rs`](src/bundled.rs) | Unpacks the built-in ffmpeg on first run |
+| [`src/bundled.rs`](src/bundled.rs) | Unpacks the built-in ffmpeg and yt-dlp on first run |
 | [`src/logo.rs`](src/logo.rs) | Draws the logo in code, for the window, taskbar and exe icon |
-| [`build.rs`](build.rs) | Makes the icon and packs `vendor/ffmpeg` into the exe with zstd |
+| [`build.rs`](build.rs) | Makes the icon and packs `vendor/ffmpeg` and `vendor/yt-dlp` into the exe with zstd |
 
-Settings are saved in `%APPDATA%\ytdl-glass\settings.json`. The built-in ffmpeg unpacks to `%LOCALAPPDATA%\ytdl-glass`.
+Settings are saved in `%APPDATA%\ytdl-glass\settings.json`. The built-in ffmpeg and yt-dlp unpack to `%LOCALAPPDATA%\ytdl-glass`, and **Update yt-dlp** updates the built-in copy there.
 
 ## FAQ
 
+**YouTube says to "confirm you're not a bot".**
+That's YouTube checking the connection, not a sign that you need an account. It happens more on VPNs, shared networks and after many downloads in a row. Wait a few minutes and try again, and turn off any VPN or proxy.
+
 **A download fails with "Requested format is not available".**
-YouTube is hiding formats. Update yt-dlp (Settings, Update yt-dlp), then set up the challenge solver as described in the [tip above](#install).
+YouTube is hiding formats. Update yt-dlp (Settings, Update yt-dlp). If it still fails, see **YouTube challenge solver** in Settings.
 
 **Why rust-glass and not egui?**
 rust-glass has an egui-like API, but its glass needs to see what's drawn beneath it, and egui draws everything in one pass. The two can't be combined yet, so Glass Tube uses rust-glass directly.
@@ -110,7 +110,7 @@ Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 Glass Tube is released under the [MIT License](LICENSE).
 
-Release builds include ffmpeg from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds), which is licensed under the GPL. Its license ships next to the exe in the release zip.
+Release builds include ffmpeg from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds), which is licensed under the GPL, [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), and [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT). Their licenses ship next to the exe in the release zip.
 
 > [!NOTE]
 > Only download content you own or have permission to download, and follow YouTube's Terms of Service and the copyright laws of your country. Glass Tube is not affiliated with YouTube or Google.
