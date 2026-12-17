@@ -4,6 +4,16 @@ All notable changes to Glass Tube are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-17
+
+### Added
+- macOS builds: a universal app for Apple Silicon and Intel Macs.
+- Linux builds: an x64 archive with an install script and app menu entry.
+- CI builds and tests on Windows, macOS and Linux.
+
+### Changed
+- On macOS and Linux the app uses the system's title bar.
+
 ## [0.3.0] - 2026-12-17
 
 ### Changed
@@ -45,6 +55,7 @@ First release.
 - ffmpeg built into the exe.
 - Custom glass title bar, logo and dark/light mode.
 
+[0.4.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.4.0
 [0.3.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.3.0
 [0.2.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.2.0
 [0.1.0]: https://github.com/PonyTrap420/glass-tube/releases/tag/v0.1.0
